@@ -58,6 +58,7 @@ export class World {
       }
       return list
     })
+    this.addresses = counts.reduce((a, b) => a + b)
     this.cursors = counts.map(count => Math.floor(Math.random() * count))
     this.deal()
   }
@@ -83,36 +84,50 @@ export class World {
   }
 }
 
+/** Room for at least so many, what is there kept. */
+const roomier = (list, count) => { if (list.length >= count) return list; const more = new list.constructor(Math.max(count, list.length * 2)); more.set(list); return more }
+
 /** A frame's lit pixels: each one's place and light. Where peers share one, which of them this frame is. */
 export class Dots {
-  constructor() { this.data = new Float32Array(6 * 4096); this.count = 0; this.stamp = 0; this.room(1) }
-  room(cells) {
-    if (this.seen && this.seen.length >= cells) return
-    this.seen = new Int32Array(cells); this.pulses = new Float32Array(cells); this.turns = new Float32Array(cells)
-    this.held = new Float32Array(cells); this.ages = new Float32Array(cells); this.tints = new Uint8Array(cells); this.lit = new Int32Array(cells)
-    this.stamp = 0
+  constructor() {
+    this.data = new Float32Array(6 * 4096)
+    this.count = 0
+    // (A pixel's number is its place among those found, counted on from box to box, so that what an earlier box left is less than `base`.)
+    this.number = new Int32Array(1)
+    this.base = 1
+    this.found = 0
+    this.lit = new Int32Array(4096); this.pulses = new Float32Array(4096); this.turns = new Float32Array(4096)
+    this.held = new Float32Array(4096); this.ages = new Float32Array(4096); this.tints = new Uint8Array(4096)
   }
   /** A box of pixels, its first at `x`, `y`, so wide; `turn`: this frame's, 0 to 1. */
   begin(x, y, width, height, turn, frame) {
-    this.room(width * height)
+    const cells = width * height
+    this.base += this.found
+    if (this.number.length < cells) { this.number = new Int32Array(cells); this.base = 1 }
+    if (this.base > 2 ** 31 - 1 - cells) { this.number.fill(0); this.base = 1 }
     Object.assign(this, { x, y, width, turn, frame, found: 0 })
-    this.stamp++
   }
   meet(cell, age, hue) {
     const t = clockOf(age, this.frame)
     if (t >= 2) return
     const spring = springOf(t)
     if (spring <= 0) return
-    if (this.seen[cell] !== this.stamp) { this.seen[cell] = this.stamp; this.pulses[cell] = 0; this.turns[cell] = this.turn; this.lit[this.found++] = cell }
-    const all = this.pulses[cell] += spring, share = spring / all
-    if (this.turns[cell] < share) { this.turns[cell] /= share; this.held[cell] = spring; this.ages[cell] = t; this.tints[cell] = hue }
-    else this.turns[cell] = (this.turns[cell] - share) / (1 - share)
+    let at = this.number[cell] - this.base
+    if (at < 0) {
+      at = this.found++
+      if (at === this.lit.length) for (const key of ['lit', 'pulses', 'turns', 'held', 'ages', 'tints']) this[key] = roomier(this[key], at + 1)
+      this.number[cell] = this.base + at
+      this.lit[at] = cell; this.pulses[at] = 0; this.turns[at] = this.turn
+    }
+    const all = this.pulses[at] += spring, share = spring / all
+    if (this.turns[at] < share) { this.turns[at] /= share; this.held[at] = spring; this.ages[at] = t; this.tints[at] = hue }
+    else this.turns[at] = (this.turns[at] - share) / (1 - share)
   }
   end() {
-    if ((this.count + this.found) * 6 > this.data.length) { const more = new Float32Array((this.count + this.found) * 12); more.set(this.data.subarray(0, this.count * 6)); this.data = more }
+    this.data = roomier(this.data, (this.count + this.found) * 6)
     const { data, width } = this
     for (let i = 0; i < this.found; i++) {
-      const cell = this.lit[i], spring = this.held[cell], hue = wheel[this.tints[cell]], white = whitenessOf(this.ages[cell], this.frame) * 0.75
+      const cell = this.lit[i], spring = this.held[i], hue = wheel[this.tints[i]], white = whitenessOf(this.ages[i], this.frame) * 0.75
       const light = (1 + spring * 7) * spring, at = this.count++ * 6
       data[at] = this.x + cell % width; data[at + 1] = this.y + Math.floor(cell / width)
       for (let k = 0; k < 3; k++) data[at + 2 + k] = (hue[k] + (1 - hue[k]) * white) * light
@@ -121,29 +136,35 @@ export class Dots {
   }
 }
 
-/** THE GLOBE'S PEERS. Each stays, then leaves, and another of its release takes its number somewhere else, dark until it first lights. */
+/** THE GLOBE'S PEERS. Each stays, then leaves, and another of its release takes its number somewhere else, dark until it first lights. There are as
+ *  many as the globe's size asks for: on a larger one more join them, met in the middle of what they do, and those there were go on. */
 export class Swarms {
-  constructor(world, count) {
+  constructor(world) {
     this.world = world
     this.clock = 0
     this.last = null
+    this.count = 0
+    for (const key of ['wake', 'litAt', 'leavesAt', 'nextLight']) this[key] = new Float64Array(1)
+    this.dir = new Float32Array(3)
+    this.of = new Uint8Array(1)
+  }
+  number(count) {
+    for (const key of ['wake', 'litAt', 'leavesAt', 'nextLight', 'of']) this[key] = roomier(this[key], count)
+    this.dir = roomier(this.dir, count * 3)
+    for (let index = this.count; index < count; index++) {
+      this.of[index] = this.world.release()
+      this.put(index)
+      this.meet(index)
+    }
     this.count = count
-    for (const key of ['wake', 'litAt', 'leavesAt', 'nextLight']) this[key] = new Float64Array(count)
-    this.dir = new Float32Array(count * 3)
-    this.of = new Uint8Array(count)
-    let index = 0
-    world.sizes.forEach((size, release) => {
-      const end = release === world.sizes.length - 1 ? count : Math.min(count, index + Math.round(size * count))
-      for (; index < end; index++) {
-        this.of[index] = release
-        this.put(index)
-        const whole = metStay(), left = Math.random() * whole, between = peak + wait(), next = Math.random() * between
-        this.litAt[index] = next - between >= left - whole ? next - between : -Infinity
-        this.leavesAt[index] = left
-        this.nextLight[index] = next
-        this.wake[index] = Math.min(left, next)
-      }
-    })
+  }
+  /** In the middle of what it does. */
+  meet(index) {
+    const whole = metStay(), left = Math.random() * whole, between = peak + wait(), next = Math.random() * between
+    this.litAt[index] = next - between >= left - whole ? this.clock + next - between : -Infinity
+    this.leavesAt[index] = this.clock + left
+    this.nextLight[index] = this.clock + next
+    this.wake[index] = this.clock + Math.min(left, next)
   }
   put(index) {
     const country = this.world.country(this.of[index]), list = this.world.places[country], at = this.world.cursors[country]
@@ -151,26 +172,33 @@ export class Swarms {
     for (let k = 0; k < 3; k++) this.dir[index * 3 + k] = list[at * 3 + k]
   }
   rest() { this.last = null }
-  /** `share` of them may be seen, the same ones for the same share. `sight`: the eye's three directions, the disc's middle and radius in pixels. */
+  /** `share` of them may be seen, the same ones for the same share; nothing is done for one that is not in the window, and it
+   *  is met anew when it comes. `sight`: the eye's three directions, the disc's middle and radius in pixels. */
   frame(now, share, sight, dots) {
+    const before = this.last === null ? -Infinity : this.clock
     if (this.last !== null && now > this.last) this.clock += now - this.last
     this.last = now
     const { clock, dir, wake, litAt, leavesAt, nextLight } = this, { right, up, aim, x: cx, y: cy, radius, horizon, box } = sight
     const within = share >= 1 ? 4294967295 : Math.floor(share * 4294967295), out = radius / horizon, hues = this.world.hues
+    if (within === 0 || !box.width || !box.height) return
     for (let i = 0; i < this.count; i++) {
-      if (wake[i] <= clock) {
-        while (leavesAt[i] <= clock) { this.put(i); litAt[i] = -Infinity; nextLight[i] = leavesAt[i] + wait(); leavesAt[i] += stay() }
-        if (nextLight[i] <= clock) { litAt[i] = clock; nextLight[i] = clock + peak + wait() }
-        wake[i] = Math.min(leavesAt[i], nextLight[i])
-      }
-      const age = clock - litAt[i]
-      if (age >= shownFor || within === 0 || (Math.imul(i, 2654435769) >>> 0) > within) continue
+      if (share < 1 && (Math.imul(i, 2654435769) >>> 0) > within) continue
       const a = dir[i * 3], b = dir[i * 3 + 1], c = dir[i * 3 + 2], z = aim[0] * a + aim[1] * b + aim[2] * c
       if (z <= 1 / 6 + 0.001) continue
       const scale = out / (6 - z)
       const px = Math.floor(cx + (right[0] * a + right[1] * b + right[2] * c) * scale) - box.x
       const py = Math.floor(cy - (up[0] * a + up[1] * b + up[2] * c) * scale) - box.y
-      if (px >= 0 && py >= 0 && px < box.width && py < box.height) dots.meet(py * box.width + px, age, hues[this.of[i]])
+      if (px < 0 || py < 0 || px >= box.width || py >= box.height) continue
+      if (wake[i] <= before) this.meet(i)
+      else if (wake[i] <= clock) {
+        // (Another, somewhere else: seen there from the next frame on.)
+        if (leavesAt[i] <= clock) { this.put(i); this.meet(i); litAt[i] = -Infinity; continue }
+        litAt[i] = clock
+        nextLight[i] = clock + peak + wait()
+        wake[i] = Math.min(leavesAt[i], nextLight[i])
+      }
+      const age = clock - litAt[i]
+      if (age < shownFor) dots.meet(py * box.width + px, age, hues[this.of[i]])
     }
   }
 }
@@ -226,15 +254,24 @@ export class Word {
     this.letters = outlines.map((loops, index) => {
       const own = boxes[index], left = Math.floor(own.left), columns = Math.ceil(own.right) - left
       const below = Math.max(0, Math.ceil(-own.low)) * fine, rows = below + Math.ceil(own.high) * fine
-      const held = new Uint8Array(columns * rows), places = [], above = new Float32Array(columns), under = new Float32Array(columns)
+      const held = new Uint8Array(columns * rows), above = new Float32Array(columns), under = new Float32Array(columns)
+      const runs = []
+      let count = 0
       for (let row = 0; row < rows; row++) {
         const spans = inside(loops, (row + 0.5 - below) / fine)
         for (let s = 0; s < spans.length; s += 2) {
-          for (let column = Math.max(0, Math.ceil(spans[s] - left - 0.5)); column < columns && left + column + 0.5 < spans[s + 1]; column++) {
-            held[row * columns + column] = 1
-            places.push(row * columns + column)
-            if (row >= below) above[column] += 1 / fine; else under[column] += 1 / fine
-          }
+          const from = Math.max(0, Math.ceil(spans[s] - left - 0.5)), to = Math.min(columns, Math.ceil(spans[s + 1] - left - 0.5))
+          if (to > from) { runs.push(row, from, to); count += to - from }
+        }
+      }
+      const places = new Int32Array(count)
+      for (let run = 0, at = 0; run < runs.length; run += 3) {
+        const row = runs[run], part = row >= below ? above : under
+        for (let column = runs[run + 1], end = runs[run + 2]; column < end; column++) {
+          const place = row * columns + column
+          held[place] = 1
+          places[at++] = place
+          part[column] += 1 / fine
         }
       }
       const stretch = new Float32Array(columns), share = new Float32Array(columns)
@@ -243,7 +280,7 @@ export class Word {
         stretch[column] = (centre.y - Math.sqrt(Math.max(radius * radius - away * away, 0))) / own.high
         share[column] = clamp(1 - (left + column + 0.5 - first) / length, 0, 1)
       }
-      return { left, columns, below, rows, held, places: Int32Array.from(places), above, under, stretch, share }
+      return { left, columns, below, rows, held, places, above, under, stretch, share }
     })
   }
   height(letter, column, stance) { return 1 + (letter.stretch[column] - 1) * (stance.reach + letter.share[column] * stance.exaggeration) }
@@ -269,9 +306,12 @@ export class Word {
 }
 
 /** THE WORD IS A MAP OF WHAT THE GLOBE SHOWS: the side that is seen is laid over the letters, left to left and top to top, and a peer is of a colour by
- *  how many of its place's country's peers are that colour. So the colours go along the word as the globe turns. */
+ *  how many of its place's country's peers are that colour. So the colours go along the word as the globe turns. (`scale`: its pixels to a point. It is
+ *  asked by points, so a zoomed word has the same colours.) */
 class Map {
-  constructor(word, world) {
+  constructor(word, world, scale) {
+    this.word = word
+    this.scale = scale
     const colours = Array.from({ length: world.countries }, () => new Float32Array(12)), whole = new Float32Array(12)
     world.releases.forEach((summed, release) => {
       for (let country = 0; country < world.countries; country++) {
@@ -297,6 +337,15 @@ class Map {
     pixels.forEach((pixel, i) => {
       this.places[pixel.index][pixel.at] = (i + 0.5) / pixels.length
       if (i === pixels.length - 1 || pixels[i + 1].x !== pixel.x) this.ends.push((i + 1) / pixels.length)
+    })
+    // (A pixel the letter does not hold is as the one under it: a zoomed letter's edge can be in it.)
+    this.places.forEach((places, index) => {
+      const { columns } = word.letters[index]
+      for (let column = 0; column < columns; column++) {
+        let value = 0
+        for (let at = column; at < places.length && !value; at += columns) value = places[at]
+        for (let at = column; at < places.length; at += columns) value = places[at] ||= value
+      }
     })
     const count = this.count = 2 * pixels.length
     this.dir = new Float32Array(count * 3)
@@ -353,68 +402,103 @@ class Map {
     }
     this.seen = count
   }
-  colour(index, place, letter, pick) {
-    const row = Math.floor(Math.floor(place / letter.columns) / fine), column = place % letter.columns, { seen } = this
-    const shares = seen ? this.colours[this.order[Math.min(Math.floor(this.places[index][row * letter.columns + column] * seen), seen - 1)]] : this.whole
+  colour(index, x, y, pick) {
+    const { seen, scale } = this, { columns, left, below, rows } = this.word.letters[index]
+    const column = clamp(Math.floor(x * scale) - left, 0, columns - 1), row = clamp(Math.floor(y * scale) + below / fine, 0, rows / fine - 1)
+    const shares = seen ? this.colours[this.order[Math.min(Math.floor(this.places[index][row * columns + column] * seen), seen - 1)]] : this.whole
     for (let hue = 0; hue < 12; hue++) if (pick < shares[hue]) return hue
     return 11
   }
 }
 
-/** The word's peers: each at a place of its letter's shape, moving with it, in a colour of that place's taken anew as it lights. */
+// (Where a peer is, if that is not known yet; or if its pixel is not the letter's.)
+const unplaced = -(2 ** 31), outside = 2 ** 31 - 1
+
+/** The word's peers: each at a place of its letter's shape, moving with it, in a colour of that place's taken anew as it lights. What a peer does is
+ *  no matter of the word's size: the word may be taken at another one, and they go on. */
 export class WordPeers {
-  constructor(word, world, moments) {
-    this.word = word
-    this.map = new Map(word, world)
+  constructor(world) {
+    this.world = world
     this.clock = 0
     this.last = null
     this.crowds = []
-    let total = 0
-    word.letters.forEach((letter, index) => {
-      const most = Math.ceil(moments.reduce((most, m) => Math.max(most, word.area(letter, m.stance) * m.perPixel[index]), 0))
-      this.crowds.push([total, total += most])
-    })
-    for (const key of ['wake', 'leavesAt', 'nextLight']) this[key] = new Float64Array(total)
-    this.litAt = new Float64Array(total).fill(-Infinity)
-    this.place = new Int32Array(total)
-    this.into = new Float32Array(total)
-    this.pick = new Float32Array(total)
-    this.tint = new Uint8Array(total)
-    word.letters.forEach((letter, index) => {
-      for (let i = this.crowds[index][0]; i < this.crowds[index][1]; i++) {
-        this.leavesAt[i] = Math.random() * metStay()
-        this.put(i, letter)
-        this.into[i] = Math.random()
-      }
-    })
   }
-  put(i, letter) { this.place[i] = letter.places[Math.floor(Math.random() * letter.places.length)]; this.pick[i] = Math.random() }
+  /** The word at a size, `scale` pixels to a point of the cover; `plain`: it and its scale as when nothing is zoomed. */
+  take(word, scale, plain) {
+    if (this.map?.word !== plain.word) this.map = new Map(plain.word, this.world, plain.scale)
+    word.letters.forEach((letter, index) => {
+      const crowd = this.crowds[index]
+      if (!crowd) this.crowds[index] = { count: 0, wake: new Float64Array(1), litAt: new Float64Array(1), leavesAt: new Float64Array(1), nextLight: new Float64Array(1), spot: new Float64Array(1), across: new Int32Array(1), up: new Int32Array(1), into: new Float32Array(1), pick: new Float32Array(1), tint: new Uint8Array(1) }
+      else this.number(crowd, Math.round(crowd.count * letter.places.length / this.word.letters[index].places.length), true, index, word, scale)
+    })
+    this.word = word
+    this.scale = scale
+    this.stance = null
+  }
+  /** So many in a letter. Those who join it are met in the middle of what they do where the letter is larger, and light at once where its crowd grows. */
+  number(crowd, count, met, index, word, scale) {
+    for (const key in crowd) if (key !== 'count') crowd[key] = roomier(crowd[key], count)
+    for (let i = crowd.count; i < count; i++) {
+      this.put(crowd, i)
+      crowd.into[i] = Math.random()
+      if (met) this.meet(crowd, i, index, word.letters[index], scale)
+      else { crowd.litAt[i] = -Infinity; crowd.wake[i] = crowd.nextLight[i] = this.clock; crowd.leavesAt[i] = this.clock + Math.random() * metStay() }
+    }
+    crowd.count = count
+  }
+  /** In the middle of what it does. */
+  meet(crowd, i, index, letter, scale) {
+    const between = peak + wait(), next = Math.random() * between
+    crowd.litAt[i] = this.clock + next - between
+    crowd.nextLight[i] = this.clock + next
+    crowd.leavesAt[i] = this.clock + Math.random() * metStay()
+    crowd.wake[i] = Math.min(crowd.nextLight[i], crowd.leavesAt[i])
+    crowd.tint[i] = this.tintOf(crowd, i, index, letter, scale)
+  }
+  put(crowd, i) { crowd.spot[i] = Math.random(); crowd.pick[i] = Math.random(); crowd.across[i] = unplaced }
+  tintOf(crowd, i, index, letter, scale) {
+    const place = letter.places[Math.floor(crowd.spot[i] * letter.places.length)], column = place % letter.columns
+    return this.map.colour(index, (letter.left + column + 0.5) / scale, (Math.floor(place / letter.columns) + 0.5 - letter.below) / fine / scale, crowd.pick[i])
+  }
   rest() { this.last = null }
   frame(now, sight, stance, box, perPixel, dots) {
+    const before = this.last === null ? -Infinity : this.clock
     if (this.last !== null && now > this.last) this.clock += now - this.last
     this.last = now
     this.map.look(sight)
     const { clock, word } = this, { x: cx, y: cy } = word.centre, scale = stance.scale
+    // (A peer's pixel is found anew as the word moves; while it stands, only once.)
+    const moves = this.stance?.scale !== scale || this.stance.reach !== stance.reach, right = box.left + box.width, bottom = box.top - box.height
+    this.stance = stance
     word.letters.forEach((letter, index) => {
-      const { columns, below, rows, left, held } = letter, stretch = new Float32Array(columns)
+      const { columns, below, rows, left, held, places } = letter, stretch = new Float32Array(columns)
       for (let column = 0; column < columns; column++) stretch[column] = word.height(letter, column, stance)
-      const [first, all] = this.crowds[index], end = Math.min(first + Math.floor(word.area(letter, stance) * perPixel[index]), all)
-      for (let i = first; i < end; i++) {
-        if (this.wake[i] <= clock) {
-          while (this.leavesAt[i] <= clock) { this.put(i, letter); this.litAt[i] = -Infinity; this.nextLight[i] = this.leavesAt[i] + wait(); this.leavesAt[i] += stay() }
-          if (this.nextLight[i] <= clock) { this.litAt[i] = clock; this.tint[i] = this.map.colour(index, this.place[i], letter, this.pick[i]); this.nextLight[i] = clock + peak + wait() }
-          this.wake[i] = Math.min(this.leavesAt[i], this.nextLight[i])
-        }
-        // Where it is now: its height stretched, then out from the globe's middle; and the pixel there, if its middle, brought back the same way,
-        // is the letter's.
-        const place = this.place[i], column = place % columns, high = (Math.floor(place / columns) + 0.5 - below) / fine
-        const x = Math.floor(cx + (left + column + this.into[i] - cx) * scale), y = Math.floor(cy + ((high > 0 ? high * stretch[column] : high) - cy) * scale)
+      const crowd = this.crowds[index], end = Math.floor(word.area(letter, stance) * perPixel[index])
+      if (end > crowd.count) this.number(crowd, end, false)
+      else crowd.count = end
+      const { wake, litAt, leavesAt, nextLight, spot, into, tint, across, up } = crowd
+      // Where it is now: its height stretched, then out from the globe's middle; and the pixel there, if its middle, brought back the same way,
+      // is the letter's.
+      const find = i => {
+        const place = places[Math.floor(spot[i] * places.length)], column = place % columns, high = (Math.floor(place / columns) + 0.5 - below) / fine
+        const x = Math.floor(cx + (left + column + into[i] - cx) * scale), y = Math.floor(cy + ((high > 0 ? high * stretch[column] : high) - cy) * scale)
         const from = Math.floor(cx + (x + 0.5 - cx) / scale - left), height = cy + (y + 0.5 - cy) / scale
-        if (from < 0 || from >= columns) continue
-        const back = Math.floor((height > 0 ? height / stretch[from] : height) * fine + below), across = x - box.left, down = box.top - y
-        if (back >= 0 && back < rows && across >= 0 && across < box.width && down >= 0 && down < box.height && held[back * columns + from] === 1) {
-          dots.meet(down * box.width + across, clock - this.litAt[i], this.tint[i])
+        const back = Math.floor((height > 0 ? height / stretch[from] : height) * fine + below)
+        up[i] = y
+        across[i] = from >= 0 && from < columns && back >= 0 && back < rows && held[back * columns + from] === 1 ? x : outside
+      }
+      for (let i = 0; i < end; i++) {
+        if (moves || across[i] === unplaced) find(i)
+        // (Nothing is done for one that is not in the window; it is met anew when it comes.)
+        if (across[i] !== outside && (across[i] < box.left || across[i] >= right || up[i] > box.top || up[i] <= bottom)) continue
+        if (wake[i] <= before) this.meet(crowd, i, index, letter, this.scale)
+        else if (wake[i] <= clock) {
+          while (leavesAt[i] <= clock) { this.put(crowd, i); litAt[i] = -Infinity; nextLight[i] = leavesAt[i] + wait(); leavesAt[i] += stay() }
+          if (nextLight[i] <= clock) { litAt[i] = clock; tint[i] = this.tintOf(crowd, i, index, letter, this.scale); nextLight[i] = clock + peak + wait() }
+          wake[i] = Math.min(leavesAt[i], nextLight[i])
+          if (across[i] === unplaced) continue
         }
+        if (across[i] !== outside) dots.meet((box.top - up[i]) * box.width + across[i] - box.left, clock - litAt[i], tint[i])
       }
     })
   }
