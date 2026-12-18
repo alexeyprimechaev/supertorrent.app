@@ -35,8 +35,9 @@ export async function cover(canvas, svg) {
     const ratio = devicePixelRatio, box = canvas.getBoundingClientRect()
     const width = Math.max(1, Math.round(box.width * ratio)), height = Math.max(1, Math.round(box.height * ratio))
     if (place?.width === width && place.height === height && place.ratio === ratio) return
-    // As large as the window holds the cover, up to twice its size on the Mac; the globe a whole number of pixels from its middle to its edge.
-    const radius = Math.round(discRadius * Math.min(Math.min(box.width, box.height) / side, 2) * ratio), scale = radius / discRadius
+    // As large as in the app, a point of the cover to a point of the page; less where the window does not hold the cover. The globe is a whole number
+    // of pixels from its middle to its edge.
+    const radius = Math.round(discRadius * Math.min(Math.min(box.width, box.height) / side, 1) * ratio), scale = radius / discRadius
     canvas.width = width
     canvas.height = height
     const x = Math.floor(width / 2), y = Math.floor(height / 2)
