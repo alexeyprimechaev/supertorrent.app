@@ -9,6 +9,10 @@ import { drawing } from './draw.js'
 const side = 420, discRadius = 64, textGap = 15.5, wordGap = 2.5, lineFoot = 12.84
 const africa = [0.3090252, 0.12180339, 0.9432218], africaLongitude = 18.14, landing = -20
 const stands = 0.25, peersAtOne = 10000
+/** How many of the page's points a point of the cover is. On a phone it is as large as on the Mac, held next to it, as in the iPhone's build: an inch of a
+ *  phone has 460 / 3 of its points where one of a MacBook has 254 / 2. Elsewhere it is one; less where the window does not hold the cover. */
+const onPhone = (460 / 3) / (254 / 2)
+const pointIn = box => Math.min(screen.width, screen.height) <= 500 ? onPhone : Math.min(Math.min(box.width, box.height) / side, 1)
 const still = matchMedia('(prefers-reduced-motion: reduce)'), dark = matchMedia('(prefers-color-scheme: dark)')
 
 const unpacked = async url => {
@@ -35,9 +39,8 @@ export async function cover(canvas, svg) {
     const ratio = devicePixelRatio, box = canvas.getBoundingClientRect()
     const width = Math.max(1, Math.round(box.width * ratio)), height = Math.max(1, Math.round(box.height * ratio))
     if (place?.width === width && place.height === height && place.ratio === ratio) return
-    // As large as in the app, a point of the cover to a point of the page; less where the window does not hold the cover. The globe is a whole number
-    // of pixels from its middle to its edge.
-    const radius = Math.round(discRadius * Math.min(Math.min(box.width, box.height) / side, 1) * ratio), scale = radius / discRadius
+    // (The globe is a whole number of pixels from its middle to its edge.)
+    const radius = Math.round(discRadius * pointIn(box) * ratio), scale = radius / discRadius
     canvas.width = width
     canvas.height = height
     const x = Math.floor(width / 2), y = Math.floor(height / 2)
