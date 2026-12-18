@@ -217,4 +217,13 @@ export class NameArrival {
       return crowdSeen(1 + (brightest - 1) * left * left)
     })
   }
+  /** All it will be asked for, sixty times a second. */
+  static moments(letters) {
+    const name = new NameArrival(true), globe = new GlobeArrival(0), all = []
+    for (let time = 0; time <= lasts + settlingStep * letters + settling; time += 1 / 60) {
+      const now = joins + time
+      all.push({ stance: name.stance(globe, now), perPixel: name.crowds(letters, globe, now) })
+    }
+    return all
+  }
 }

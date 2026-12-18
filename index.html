@@ -26,9 +26,7 @@
   body { margin: 0; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: light-dark(#000, #fff); }
   .cover { position: relative; height: 100vh; height: 100svh; }
   .cover canvas, .cover svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .cover { overflow: hidden; }
-  .cover canvas, .cover svg { height: 100vh; height: 100lvh; transform-origin: 0 0; }
-  .cover canvas { image-rendering: pixelated; touch-action: manipulation; }
+  .cover canvas { touch-action: manipulation; }
   .cover svg { pointer-events: none; fill: currentColor; fill-opacity: .85; }
   .cover svg path, .cover svg text { opacity: 0; }
   .cover svg text { text-anchor: middle; font-style: italic; }
