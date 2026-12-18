@@ -26,7 +26,7 @@ const coastOf = buffer => {
   return { width, height, texels }
 }
 
-export async function cover(canvas, svg) {
+export async function cover(canvas, svg, soon) {
   const [coast, peers, letters] = await Promise.all([unpacked('land.gz').then(coastOf), unpacked('peers.gz'), fetch('letters.json').then(a => a.json())])
   const draws = await drawing(canvas, coast)
   if (!draws) throw new Error('nothing here to draw with')
@@ -60,6 +60,11 @@ export async function cover(canvas, svg) {
     line.setAttribute('x', x)
     line.setAttribute('y', Math.round(place.foot + word.low + lineFoot * scale))
     line.setAttribute('font-size', 13 * scale)
+    // Where the app's cover has its buttons (AboutPageLayout.buttonsMiddle): half way from the name's lowest ink to the cover's foot. On whole pixels.
+    const tall = Math.round(20 * scale), middle = (place.foot + word.low + y + side / 2 * scale) / 2
+    soon.style.fontSize = `${13 * scale / ratio}px`
+    soon.style.lineHeight = `${tall / ratio}px`
+    soon.style.top = `${Math.round(middle - tall / 2) / ratio}px`
   }
 
   /** The arrival, over the place the globe shows now. */
@@ -95,6 +100,7 @@ export async function cover(canvas, svg) {
     dots.end()
     torrent.style.opacity = name.comes('text', letters, arrival, now)
     line.style.opacity = name.comes('line', letters, arrival, now)
+    soon.style.opacity = name.comes('buttons', letters, arrival, now) * 0.85
     const ground = dark.matches ? [0, 0, 0] : [1, 1, 1], ink = dark.matches ? [1, 1, 1] : [0.08, 0.08, 0.1]
     draws.draw({ width, height, x, y, radius: grown, right, up, aim, ink, land: 0.32, ocean: 0.1, ground, dots: dots.data, count: dots.count })
   }

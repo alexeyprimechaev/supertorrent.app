@@ -193,12 +193,12 @@ export class NameArrival {
     if (!globe) { this.began = -Infinity; return }
     if (now >= globe.began + joins) this.began = globe.began + joins
   }
-  /** How much of the other word (`text`), or of the line under the name, is there. */
+  /** How much of the other word (`text`), of the line under the name, or of what stands where the app has its buttons (`buttons`, a frame of 60 after the line), is there. */
   comes(part, letters, globe, now) {
     this.start(globe, now)
     if (this.began === null) return 0
     const takes = (climb + settlingStep * (letters - 1) - bright) / faster / (part === 'text' ? 1 : quicker)
-    const way = clamp((now - this.began - bright - later - (part === 'text' ? 0 : pause)) / takes, 0, 1)
+    const way = clamp((now - this.began - bright - later - (part === 'text' ? 0 : pause) - (part === 'buttons' ? 1 / 60 : 0)) / takes, 0, 1)
     return way * way * (3 - 2 * way)
   }
   stance(globe, now) {

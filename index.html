@@ -38,13 +38,16 @@
   .cover svg { pointer-events: none; fill: currentColor; fill-opacity: .85; }
   .cover svg path, .cover svg text { opacity: 0; }
   .cover svg text { text-anchor: middle; font-style: italic; }
+  /* Text to select, over a page that takes no notice of it. */
+  .soon { position: absolute; left: 0; right: 0; margin: 0; text-align: center; opacity: 0; pointer-events: none; }
+  .soon span { pointer-events: auto; }
   .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* Where nothing can draw it, the icon and the words. */
   .plain { display: none; height: 100%; place-content: center; justify-items: center; text-align: center; gap: 8px; font-size: 20px; }
   .plain img { width: 192px; height: 192px; }
   .plain b { font-weight: 400; font-size: 40px; letter-spacing: -.02em; }
   .still .plain { display: grid; }
-  .still canvas, .still svg { display: none; }
+  .still canvas, .still svg, .still .soon { display: none; }
 </style>
 </head>
 <body>
@@ -52,13 +55,14 @@
     <h1 class="said">SuperTorrent for Mac, for Finder and Quick Look</h1>
     <canvas aria-hidden="true"></canvas>
     <svg aria-hidden="true"><path/><text>for Finder and Quick Look</text></svg>
-    <div class="plain" aria-hidden="true"><img src="icon.png" alt="" loading="lazy"><b>SuperTorrent</b><i>for Finder and Quick Look</i></div>
+    <p class="soon"><span>Coming soon</span></p>
+    <div class="plain" aria-hidden="true"><img src="icon.png" alt="" loading="lazy"><b>SuperTorrent</b><i>for Finder and Quick Look</i><span>Coming soon</span></div>
   </main>
-  <noscript><style>.plain { display: grid } canvas, svg { display: none }</style></noscript>
+  <noscript><style>.plain { display: grid } canvas, svg, .soon { display: none }</style></noscript>
   <script type="module">
     import { cover } from './cover.js'
     const its = document.getElementById('cover')
-    cover(its.querySelector('canvas'), its.querySelector('svg')).catch(error => { console.error(error); its.classList.add('still') })
+    cover(its.querySelector('canvas'), its.querySelector('svg'), its.querySelector('.soon')).catch(error => { console.error(error); its.classList.add('still') })
   </script>
 </body>
 </html>
