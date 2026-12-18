@@ -21,11 +21,11 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
-<link rel="icon" type="image/png" href="icon-16.png" sizes="16x16">
-<link rel="icon" type="image/png" href="icon-32.png" sizes="32x32">
-<link rel="icon" type="image/png" href="icon-48.png" sizes="48x48">
-<link rel="icon" type="image/png" href="icon-64.png" sizes="64x64">
+<link rel="icon" href="favicon.ico?2" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/png" href="icon-16.png?2" sizes="16x16">
+<link rel="icon" type="image/png" href="icon-32.png?2" sizes="32x32">
+<link rel="icon" type="image/png" href="icon-48.png?2" sizes="48x48">
+<link rel="icon" type="image/png" href="icon-64.png?2" sizes="64x64">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="modulepreload" href="motion.js"><link rel="modulepreload" href="peers.js"><link rel="modulepreload" href="draw.js">
 <!-- The globe's peers stand where blocks of internet addresses are: IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0. -->
@@ -58,6 +58,18 @@
     <p class="soon"><span>Coming soon</span></p>
     <div class="plain" aria-hidden="true"><img src="icon.png" alt="" loading="lazy"><b>SuperTorrent</b><i>for Finder and Quick Look</i><span>Coming soon</span></div>
   </main>
+  <script>
+    // The tab's icon has black letters, and white ones on a dark tab bar. Safari keeps the icon it first saw, and puts its own ground under a dark one.
+    if (!navigator.vendor.startsWith('Apple')) {
+      const dark = matchMedia('(prefers-color-scheme: dark)'), icons = document.querySelectorAll('link[rel=icon][type="image/png"]'), ico = document.querySelector('link[rel=icon][href^="favicon.ico"]')
+      const wear = () => {
+        if (dark.matches) ico.remove(); else icons[0].before(ico)
+        for (const icon of icons) icon.href = `icon-${dark.matches ? 'dark-' : ''}${icon.sizes.value.split('x')[0]}.png?2`
+      }
+      wear()
+      dark.addEventListener('change', wear)
+    }
+  </script>
   <noscript><style>.plain { display: grid } canvas, svg, .soon { display: none }</style></noscript>
   <script type="module">
     import { cover } from './cover.js'
